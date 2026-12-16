@@ -1,41 +1,41 @@
 # FightCHat
 
-Aplikacja do czatowania z modelami AI na własnym kluczu API. Użytkownik zakłada konto, dodaje swój klucz i rozmawia z modelem, a odpowiedź pojawia się na bieżąco. Klucze są zapisywane w bazie w postaci zaszyfrowanej.
+A web app for chatting with AI models using your own API key. Create an account, add your key and start a conversation, with responses appearing as they are generated. API keys are stored encrypted in the database.
 
-Obecnie dostępne są modele Gemini.
+Gemini models are currently supported.
 
-**Technologie:** FastAPI, SQLAlchemy, PostgreSQL, Docker, HTML i JavaScript.
+**Tech stack:** FastAPI, SQLAlchemy, PostgreSQL, Docker, HTML and JavaScript.
 
-## Uruchomienie
+## Getting started
 
-Potrzebujesz Dockera.
+You need Docker.
 
-1. Skopiuj plik ze zmiennymi:
+1. Copy the environment file:
 
    ```bash
    cp .env.example .env.docker
    ```
 
-2. W `.env.docker` uzupełnij `SECRET` i `ENCRYPTION_KEY`. Dla każdej zmiennej wygeneruj osobną wartość:
+2. Fill in `SECRET` and `ENCRYPTION_KEY` in `.env.docker`. Generate a separate value for each:
 
    ```bash
    python3 -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
    ```
 
-3. Uruchom aplikację:
+3. Start the app:
 
    ```bash
    docker compose up --build
    ```
 
-4. Otwórz http://localhost:8000. Dokumentacja API jest pod adresem http://localhost:8000/docs.
+4. Open http://localhost:8000. The API docs are at http://localhost:8000/docs.
 
-## Zmienne środowiskowe
+## Environment variables
 
-| Zmienna | Opis |
+| Variable | Description |
 |---|---|
-| `DATABASE_URL` | Adres bazy danych |
-| `SECRET` | Podpisuje tokeny logowania |
-| `ENCRYPTION_KEY` | Szyfruje klucze API użytkowników. Po jego zmianie zapisanych kluczy nie da się odczytać |
+| `DATABASE_URL` | Database connection URL |
+| `SECRET` | Signs login tokens |
+| `ENCRYPTION_KEY` | Encrypts users' API keys. If you change it, saved keys can no longer be decrypted |
 
-Klucz API modelu dodaje się w aplikacji po zalogowaniu, nie w pliku.
+Model API keys are added in the app after logging in, not in this file.
