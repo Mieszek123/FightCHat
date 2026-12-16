@@ -14,7 +14,7 @@ from app.db import User, get_user_db
 from dotenv import load_dotenv
 load_dotenv()  
 
-SECRET = os.getenv("SECRET")
+SECRET = os.environ["SECRET"]
 
 
 class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):

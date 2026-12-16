@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FightCHat</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: 24px 16px; }
+  header { display: flex; justify-content: space-between; align-items: center; }
+  form { display: grid; gap: 12px; margin: 16px 0 32px; }
+  label { display: grid; gap: 4px; }
+  input, select, textarea, button { font: inherit; padding: 8px 10px; box-sizing: border-box; width: 100%; }
+  textarea { min-height: 80px; resize: vertical; }
+  .row { display: flex; gap: 8px; }
+  header button { width: auto; }
+  #status { min-height: 1.5em; }
+  #answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>FightCHat</h1>
+  <button id="logout" type="button" hidden>Wyloguj</button>
+</header>
+<p id="status" role="status"></p>
+
+<main>
+  <form id="auth">
+    <h2>Logowanie</h2>
+    <label>Email <input name="email" type="email" autocomplete="email" required></label>
+    <label>Hasło <input name="password" type="password" autocomplete="current-password" required></label>
+    <div class="row">
+      <button value="login">Zaloguj</button>
+      <button value="register">Zarejestruj</button>
+    </div>
+  </form>
+
+  <div id="app" hidden>
+    <form id="keys">
+      <h2>Klucz API</h2>
+      <label>Dostawca
+        <select name="provider">
+          <option value="gemini">Gemini</option>
+          <option value="openai">OpenAI</option>
+          <option value="grok">Grok</option>
+        </select>
+      </label>
+      <label>Klucz <input name="key" type="password" autocomplete="off" minlength="10" required></label>
+      <button>Zapisz klucz</button>
+    </form>
+
+    <form id="chat">
+      <h2>Czat</h2>
+      <label>Model <select name="model" required></select></label>
+      <label>Wiadomość <textarea name="message" required></textarea></label>
+      <button id="send">Wyślij</button>
+    </form>
+    <div id="answer"></div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const ERRORS = {
+  LOGIN_BAD_CREDENTIALS: "Zły email lub hasło",
+  REGISTER_USER_ALREADY_EXISTS: "Konto z tym adresem już istnieje",
+};
+let token = sessionStorage.getItem("token");
+
+function show(text) { $("status").textContent = text; }
+
+async function api(path, options = {}) {
+  const headers = { ...options.headers };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (options.json) {
+    headers["Content-Type"] = "application/json";
+    options = { ...options, method: "POST", body: JSON.stringify(options.json) };
+  }
+  const response = await fetch(path, { ...options, headers });
+  if (response.ok) return response;
+  if (response.status === 401) {
+    logout();
+    throw new Error("Sesja wygasła, zaloguj się ponownie");
+  }
+  const { detail } = await response.json().catch(() => ({}));
+  if (Array.isArray(detail)) throw new Error(detail.map((d) => d.msg).join(", "));
+  throw new Error(ERRORS[detail] ?? detail ?? `Błąd ${response.status}`);
+}
+
+function logout() {
+  token = null;
+  sessionStorage.removeItem("token");
+  $("answer").textContent = "";
+  $("keys").reset();
+  $("chat").reset();
+  render();
+}
+
+function render() {
+  $("auth").hidden = !!token;
+  $("app").hidden = $("logout").hidden = !token;
+}
+
+async function loadModels() {
+  const models = await (await api("/models")).json();
+  $("chat").elements.model.replaceChildren(...models.map((m) => new Option(m.model)));
+  $("send").disabled = models.length === 0;
+  if (models.length === 0) show("Brak dostępnych modeli. Dodaj klucz API.");
+}
+
+// blokuje przyciski na czas zapytania i pokazuje błąd
+function onSubmit(id, handler) {
+  $(id).addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const buttons = [...event.target.querySelectorAll("button")];
+    buttons.forEach((b) => (b.disabled = true));
+    show("");
+    try {
+      await handler(event.target.elements, event.submitter);
+    } catch (error) {
+      show(error.message);
+    } finally {
+      buttons.forEach((b) => (b.disabled = false));
+      $("send").disabled = !$("chat").elements.model.value;
+    }
+  });
+}
+
+onSubmit("auth", async (fields, button) => {
+  const email = fields.email.value;
+  const password = fields.password.value;
+  if (button?.value === "register") {
+    await api("/auth/register", { json: { email, password } });
+  }
+  const response = await api("/auth/jwt/login", {
+    method: "POST",
+    body: new URLSearchParams({ username: email, password }),
+  });
+  token = (await response.json()).access_token;
+  sessionStorage.setItem("token", token);
+  $("auth").reset();
+  render();
+  await loadModels();
+});
+
+onSubmit("keys", async (fields) => {
+  const response = await api("/api-keys", {
+    json: { provider: fields.provider.value, key: fields.key.value.trim() },
+  });
+  const saved = await response.json();
+  fields.key.value = "";
+  show(`Zapisano klucz ${saved.provider} (…${saved.last4})`);
+  await loadModels();
+});
+
+onSubmit("chat", async (fields) => {
+  $("answer").textContent = "";
+  const response = await api("/chat", {
+    json: { model: fields.model.value, message: fields.message.value },
+  });
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const startToken = token;
+  const instant = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let pending = "";
+  let finished = false;
+
+  // modele przysyłają duże kawałki naraz, więc wypisujemy je stopniowo
+  const typing = (async () => {
+    while ((!finished || pending) && token === startToken) {
+      const count = instant ? pending.length : Math.ceil(pending.length / 60);
+      $("answer").textContent += pending.slice(0, count);
+      pending = pending.slice(count);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  })();
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      pending += decoder.decode(value, { stream: true });
+    }
+  } catch {
+    throw new Error("Odpowiedź przerwana. Sprawdź klucz API lub spróbuj innego modelu.");
+  } finally {
+    finished = true;
+    await typing;
+  }
+});
+
+$("logout").addEventListener("click", () => { logout(); show(""); });
+
+render();
+if (token) loadModels().catch((error) => show(error.message));
+</script>
+</body>
+</html>
